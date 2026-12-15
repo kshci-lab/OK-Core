@@ -2,14 +2,14 @@
 require_once __DIR__ . '/discussion_endpoint_bootstrap.php';
 try {
     $group = (int)$access['group_id'];
+    $discussionTable = ok_core_discussion_read_table($mysqli);
+    $discussionGroup = ok_core_discussion_group_condition((string)$group);
     $sql = "SELECT 'experience' AS source_type, ek.experience_knowledge_id AS id FROM shared_nodes sn
         JOIN experience_knowledges ek ON ek.experience_knowledge_id = sn.knowledge_fragment_id
         WHERE sn.fragment_source_type = 'experience' AND sn.knowledge_group_id = $group AND sn.deleted = 0
           AND ek.deleted = 0 AND ek.discussed = 'UNDERWAY'
-        UNION SELECT 'discussion', ec.externalized_contents_id FROM shared_nodes sn
-        JOIN externalized_contents ec ON ec.externalized_contents_id = sn.knowledge_fragment_id
-        WHERE sn.fragment_source_type = 'discussion' AND sn.knowledge_group_id = $group AND sn.deleted = 0
-          AND ec.deleted = 0 AND ec.discussed = 'UNDERWAY'";
+        UNION SELECT 'discussion', ec.externalized_contents_id FROM $discussionTable ec
+        WHERE ec.deleted = 0 AND ec.discussed = 'UNDERWAY' AND $discussionGroup";
     $underway = $mysqli->query($sql)->fetch_all(MYSQLI_ASSOC);
     $pairs = [];
     foreach ($underway as $item) {

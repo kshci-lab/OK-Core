@@ -1,15 +1,5 @@
 <?php
 // Presentation only: never rewrite the imported payload or source text.
-// Older shared KFs can predate the external import metadata columns.
-function kf_discussion_read_table(mysqli $db): string
-{
-    $columns = $db->query('SHOW COLUMNS FROM externalized_contents')->fetch_all(MYSQLI_ASSOC);
-    $missing = array_diff(['title', 'raw_payload', 'source_system', 'source_user_ref', 'group_id'], array_column($columns, 'Field'));
-    if (!$missing) return 'externalized_contents';
-    $defaults = array_map(static fn($column) => "NULL AS `$column`", $missing);
-    return '(SELECT *, ' . implode(', ', $defaults) . ' FROM externalized_contents)';
-}
-
 function kf_card_view(array $row): array
 {
     $payload = json_decode((string)($row['raw_payload'] ?? ''), true);

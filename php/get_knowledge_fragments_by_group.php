@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . "/kf_discussion_view.php";
+require_once __DIR__ . '/knowledge_group_access.php';
 // get_knowledge_fragments_by_group.php (forest-mrn)
 // Return knowledge fragments list HTML filtered by the selected knowledge group.
 //
@@ -212,7 +213,7 @@ if ($resT = $mysqli->query("SHOW TABLES LIKE 'externalized_contents'")) {
       if ($resCol->num_rows > 0) { $contentCol = 'knowledge_fragments_content'; }
       $resCol->free();
     }
-    $discussionTable = kf_discussion_read_table($mysqli);
+    $discussionTable = ok_core_discussion_read_table($mysqli);
     $sql = "SELECT ec.externalized_contents_id AS source_id, ec.source_system, ec.source_user_ref, ec.title, ec.raw_payload,
                    ec.`{$contentCol}` AS content,
                    ec.stage1, ec.stage2, ec.stage3,
@@ -232,11 +233,7 @@ if ($resT = $mysqli->query("SHOW TABLES LIKE 'externalized_contents'")) {
     $params = [];
     if ($group_id !== '') {
       $groupIdInt = intval($group_id, 10);
-      $sql .= " AND ((ec.source_system='OKDiag' AND ec.source_user_ref='okdiag-ai' AND ec.group_id=?) OR
-                        ((ec.source_system IS NULL OR ec.source_system<>'OKDiag') AND EXISTS (SELECT 1 FROM shared_nodes sn
-                            WHERE sn.knowledge_fragment_id = ec.externalized_contents_id
-                              AND sn.fragment_source_type = 'discussion'
-                              AND sn.knowledge_group_id = ? AND sn.deleted = 0)))";
+      $sql .= ' AND ' . ok_core_discussion_group_condition('?');
       $types = 'ii';
       $params[] = $groupIdInt;
       $params[] = $groupIdInt;

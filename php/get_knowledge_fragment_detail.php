@@ -209,7 +209,8 @@ if ($idsByType['discussion'] && table_exists($mysqli, 'externalized_contents')) 
     $ids = $idsByType['discussion'];
     $placeholders = implode(',', array_fill(0, count($ids), '?'));
     $contentCol = column_exists($mysqli, 'externalized_contents', 'knowledge_fragments_content') ? 'knowledge_fragments_content' : 'knowledge_fragment_content';
-    $discussionTable = kf_discussion_read_table($mysqli);
+    $discussionTable = ok_core_discussion_read_table($mysqli);
+    $groupCondition = ok_core_discussion_group_condition('?');
     $sql = "SELECT ec.externalized_contents_id AS source_id, ec.source_system, ec.source_user_ref, ec.title, ec.raw_payload,
                    ec.`$contentCol` AS content,
                    ec.selected_contents,
@@ -221,11 +222,7 @@ if ($idsByType['discussion'] && table_exists($mysqli, 'externalized_contents')) 
               LEFT JOIN users u ON u.user_id = ec.user_id
              WHERE ec.externalized_contents_id IN ($placeholders)
                AND ec.deleted = 0
-               AND ((ec.source_system='OKDiag' AND ec.source_user_ref='okdiag-ai' AND ec.group_id=?) OR
-                        ((ec.source_system IS NULL OR ec.source_system<>'OKDiag') AND EXISTS (SELECT 1 FROM shared_nodes sn
-                            WHERE sn.knowledge_fragment_id = ec.externalized_contents_id
-                              AND sn.fragment_source_type = 'discussion'
-                              AND sn.knowledge_group_id = ? AND sn.deleted = 0)))";
+               AND $groupCondition";
     $types = str_repeat('i', count($ids)) . 'ii';
     if ($stmt = $mysqli->prepare($sql)) {
         $bind = [$types];

@@ -36,7 +36,9 @@ final class mysqli_stmt
         return true;
     }
     public function execute(): bool {
-        if (str_contains($this->sql, 'information_schema.TABLES')) {
+        if ($this->sql === 'SHOW COLUMNS FROM externalized_contents') {
+            $this->rows = $this->db->pdo->query("SELECT name AS Field FROM pragma_table_info('externalized_contents')")->fetchAll(\PDO::FETCH_ASSOC);
+        } elseif (str_contains($this->sql, 'information_schema.TABLES')) {
             $stmt = $this->db->pdo->prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?");
             $stmt->execute([$this->params[0]]);
             $this->rows = $stmt->fetchColumn() ? [['TABLE_TYPE'=>'BASE TABLE','ENGINE'=>'InnoDB']] : [];

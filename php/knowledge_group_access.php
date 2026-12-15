@@ -41,6 +41,35 @@ function ok_core_resolve_active_group(mysqli $mysqli, string $requestedGroupId, 
     return ['status' => 200, 'group_id' => (string)$groupId];
 }
 
+/** Older shared KFs can predate the external import metadata columns. */
+function ok_core_discussion_read_table(mysqli $db): string
+{
+    static $tables;
+    $tables ??= new \WeakMap();
+    if (isset($tables[$db])) return $tables[$db];
+
+    $result = $db->query('SHOW COLUMNS FROM externalized_contents');
+    if (!$result) throw new \RuntimeException('discussion_columns_lookup_failed');
+    $columns = array_column($result->fetch_all(MYSQLI_ASSOC), 'Field');
+    $result->free();
+    $missing = array_diff(['title', 'raw_payload', 'source_system', 'source_user_ref', 'group_id'], $columns);
+    $defaults = array_map(static fn($column) => "NULL AS `$column`", $missing);
+    return $tables[$db] = $missing
+        ? '(SELECT *, ' . implode(', ', $defaults) . ' FROM externalized_contents)'
+        : 'externalized_contents';
+}
+
+/** Use with the ec alias and a bound placeholder or a validated integer group ID. */
+function ok_core_discussion_group_condition(string $groupSql): string
+{
+    return "((ec.source_system = 'OKDiag' AND ec.source_user_ref = 'okdiag-ai' AND ec.group_id = $groupSql)
+        OR ((ec.source_system IS NULL OR ec.source_system <> 'OKDiag') AND EXISTS (
+            SELECT 1 FROM shared_nodes sn
+            WHERE sn.fragment_source_type = 'discussion' AND sn.knowledge_fragment_id = ec.externalized_contents_id
+              AND sn.knowledge_group_id = $groupSql AND sn.deleted = 0
+        )))";
+}
+
 /** Check that every selected fragment belongs to the current group. */
 function ok_core_group_has_fragments(mysqli $mysqli, string $groupId, string $sourceType, array $ids): bool
 {
@@ -56,11 +85,10 @@ function ok_core_group_has_fragments(mysqli $mysqli, string $groupId, string $so
                   AND sn.knowledge_group_id = $group AND sn.deleted = 0 AND ek.deleted = 0
                   AND ek.experience_knowledge_id IN ($in)";
     } else {
-        $sql = "SELECT DISTINCT ec.externalized_contents_id AS id FROM shared_nodes sn
-                INNER JOIN externalized_contents ec ON ec.externalized_contents_id = sn.knowledge_fragment_id
-                WHERE sn.fragment_source_type = 'discussion'
-                  AND sn.knowledge_group_id = $group AND sn.deleted = 0 AND ec.deleted = 0
-                  AND ec.externalized_contents_id IN ($in)";
+        $table = ok_core_discussion_read_table($mysqli);
+        $condition = ok_core_discussion_group_condition((string)$group);
+        $sql = "SELECT ec.externalized_contents_id AS id FROM $table ec
+                WHERE ec.deleted = 0 AND ec.externalized_contents_id IN ($in) AND $condition";
     }
     $result = $mysqli->query($sql);
     if (!$result) return false;

@@ -13,6 +13,7 @@ $db = new mysqli('localhost', 'root', '', '', 0, $socket);
 $db->set_charset('utf8mb4');
 require_once __DIR__ . '/../php/api/okdiag_kf_import_service.php';
 require_once __DIR__ . '/../php/discovery_knowledge_read.php';
+require_once __DIR__ . '/../php/discussion_history_store.php';
 
 if (($argv[1] ?? '') === 'request') {
     $db->select_db((string)$argv[3]);
@@ -136,4 +137,20 @@ ensure((int)$row['source_id'] === $id && $row['content'] === $payload['knowledge
     && $public['okdiag_provenance'] === $payload['okdiag_provenance']
     && !isset($public['raw_payload']), 'readback and provenance');
 ensure((int)$db->query('SELECT COUNT(*) FROM externalized_contents')->fetch_row()[0] === 1, 'no duplicate rows');
-echo "PASS: isolated MySQL authentication, groups, validation, insert, replay, conflict and readback\n";
+
+$db->query('CREATE TABLE shared_nodes (fragment_source_type VARCHAR(32), knowledge_fragment_id INT, knowledge_group_id INT, deleted INT)');
+$db->query('CREATE TABLE discussion_history (discussion_history_id INT AUTO_INCREMENT PRIMARY KEY, user_id INT, content VARCHAR(255), knowledge_fragment_id VARCHAR(255), fragment_source_type VARCHAR(32))');
+$aiRef = 'discussion:' . $id;
+ensure(ok_core_group_has_fragment_refs($db, '100', [$aiRef]), 'OKDiag KF must support discussion in its destination group without a share');
+$db->query("INSERT INTO shared_nodes VALUES ('discussion', $id, 200, 0), ('experience', $id, 100, 0), ('experience', $id, 200, 0)");
+$db->query("INSERT INTO experience_knowledges (experience_knowledge_id, deleted) VALUES ($id, 0)");
+ensure(!ok_core_group_has_fragment_refs($db, '200', [$aiRef]), 'A share must not override the OKDiag destination group');
+$refs = [$aiRef, 'experience:' . $id];
+ensure(ok_core_group_has_fragment_refs($db, '100', $refs), 'Mixed discussion must accept the OKDiag KF and a shared experience KF with the same ID');
+ok_core_insert_discussion($db, $serviceUserId, 'Mixed KF post', $refs);
+ensure(array_column(ok_core_discussion_rows($db, [$aiRef], '100'), 'fragment_refs') === [$refs], 'Discussion history must include the accessible mixed post');
+ensure(ok_core_discussion_rows($db, [$refs[1]], '200') === [], 'Discussion history must hide posts targeting a KF from another group');
+$db->query("UPDATE externalized_contents SET deleted = 1 WHERE externalized_contents_id = $id");
+ensure(!ok_core_group_has_fragment_refs($db, '100', [$aiRef]), 'Deleted OKDiag KF must be inaccessible');
+ensure(ok_core_discussion_rows($db, [$refs[1]], '100') === [], 'Posts with a deleted OKDiag target must be hidden');
+echo "PASS: isolated MySQL authentication, groups, validation, insert, replay, conflict, readback and discussion access\n";
