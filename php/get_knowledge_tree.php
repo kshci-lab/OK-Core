@@ -232,18 +232,20 @@ if ($res = $mysqli->query("SELECT DISTINCT ek.experience_knowledge_id
     while ($row = $res->fetch_assoc()) { $allowedExperienceIds[(int)$row['experience_knowledge_id']] = true; }
     $res->free();
 }
-if ($res = $mysqli->query("SELECT externalized_contents_id
-                             FROM externalized_contents ec
-                            WHERE ec.deleted = 0 AND EXISTS (SELECT 1 FROM shared_nodes sn
-                              WHERE sn.knowledge_fragment_id = ec.externalized_contents_id
-                                AND sn.fragment_source_type = 'discussion'
-                                AND sn.knowledge_group_id = $groupIdForRefs AND sn.deleted = 0)")) {
-    while ($row = $res->fetch_assoc()) { $allowedDiscussionIds[(int)$row['externalized_contents_id']] = true; }
-    $res->free();
+try {
+    $discussionTable = ok_core_discussion_read_table($mysqli);
+    $discussionGroup = ok_core_discussion_group_condition((string)$groupIdForRefs);
+    if ($res = $mysqli->query("SELECT ec.externalized_contents_id FROM $discussionTable ec
+                                WHERE ec.deleted = 0 AND $discussionGroup")) {
+        while ($row = $res->fetch_assoc()) { $allowedDiscussionIds[(int)$row['externalized_contents_id']] = true; }
+        $res->free();
+    }
+} catch (RuntimeException $error) {
+    error_log('Knowledge tree discussion access lookup failed: ' . $error->getMessage());
 }
 foreach ($nodes as &$node) {
     if (!empty($node['knowledge_fragment_id'])) {
-        $visibleIds = array_values(array_filter(__split_knowledge_tree_ids($node['knowledge_fragment_id']), static function ($id) use ($allowedExperienceIds, $allowedDiscussionIds) {
+        $visibleIds = array_values(array_filter(__split_knowledge_tree_ids($node['knowledge_fragment_id']), static function ($id) use ($allowedExperienceIds) {
             return isset($allowedExperienceIds[$id]);
         }));
         $node['knowledge_fragment_id'] = $visibleIds ? implode(',', $visibleIds) : null;

@@ -70,7 +70,6 @@ if ($case === 'store') {
     exit;
 }
 
-ini_set('session.use_cookies', '0');
 hcimlab_start_session();
 $_SESSION['USERID'] = (string)$user;
 $_SERVER['REQUEST_METHOD'] = in_array($case, ['save', 'create', 'update', 'status_experience', 'status_discussion'], true) ? 'POST' : 'GET';
@@ -88,6 +87,17 @@ if (in_array($case, ['tree', 'update'], true)) {
     }
     $_POST['node_id'] = '1';
 }
+if ($case === 'tree_okdiag') {
+    $otherGroup = $group === 100 ? 200 : 100;
+    $mysqli->query('CREATE TEMPORARY TABLE externalized_contents (externalized_contents_id INT PRIMARY KEY, source_system VARCHAR(32), source_user_ref VARCHAR(32), group_id INT, deleted INT)');
+    $mysqli->query("INSERT INTO externalized_contents VALUES (11171,'OKDiag','okdiag-ai',$group,0),
+        (11170,'OKDiag','okdiag-ai',$group,0), (11172,'OKDiag','okdiag-ai',$otherGroup,0)");
+    $mysqli->query('CREATE TEMPORARY TABLE shared_nodes (fragment_source_type VARCHAR(32), knowledge_fragment_id INT, knowledge_group_id INT, deleted INT)');
+    $mysqli->query("INSERT INTO shared_nodes VALUES ('discussion',11172,$group,0)");
+    $mysqli->query("INSERT INTO knowledge_explorer (knowledge_node_id, node_title, knowledge_group_id) VALUES (1, 'OKDiag fixture', $group)");
+    $mysqli->query("INSERT INTO knowledge_explorer_fragment_links (knowledge_node_id, fragment_source_type, fragment_source_id, display_order)
+        VALUES (1,'discussion',11171,0), (1,'discussion',11170,1), (1,'discussion',11172,2)");
+}
 if (in_array($case, ['relations', 'status_experience', 'status_discussion'], true)) {
     foreach (['experience_knowledges'=>'experience_knowledge_id', 'externalized_contents'=>'externalized_contents_id'] as $table=>$pk) {
         $row = $mysqli->query("SELECT * FROM $table WHERE $pk = $id")->fetch_assoc();
@@ -104,6 +114,7 @@ if (str_starts_with($case, 'status_')) {
 $endpoints = ['save'=>'save_discussion_history.php', 'get'=>'get_discussion_history.php',
     'targets'=>'get_discussion_targets.php', 'relations'=>'get_underway_kfrag_relations.php',
     'create'=>'knowledge_node_create.php', 'update'=>'update_knowledge_node.php', 'tree'=>'get_knowledge_tree.php',
+    'tree_okdiag'=>'get_knowledge_tree.php',
     'status_experience'=>'update_discussed_status.php', 'status_discussion'=>'update_discussed_status.php'];
 mixed_check(isset($endpoints[$case]), 'Unknown test case.');
 ob_start();
@@ -115,6 +126,10 @@ register_shutdown_function(function() use ($case, $refs, $mysqli, $id) {
     if ($case === 'relations') $ok = $ok && count($result['relations'] ?? []) === 1;
     if ($case === 'tree') $ok = $ok && count($result['nodes'] ?? []) === 1
         && count($result['nodes'][0]['fragment_source_types']) === 2;
+    if ($case === 'tree_okdiag') $ok = $ok && count($result['nodes'] ?? []) === 1
+        && $result['nodes'][0]['fragment_source_types'] === ['discussion']
+        && $result['nodes'][0]['fragment_source_ids'] === ['discussion'=>[11171,11170]]
+        && $result['nodes'][0]['externalized_contents_id'] === 11171;
     if (in_array($case, ['create', 'update'], true)) {
         $node = (int)($result['node_id'] ?? 0);
         $types = $mysqli->query('SELECT DISTINCT fragment_source_type FROM knowledge_explorer_fragment_links WHERE knowledge_node_id = ' . $node)->fetch_all(MYSQLI_ASSOC);
