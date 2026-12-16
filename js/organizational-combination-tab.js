@@ -76,9 +76,9 @@
       var allowedByAuthor = showAI || wrap.getAttribute('data-kfrag-ai') !== '1';
       wrap.style.display = allowedByAuthor && matchesSourceFilter(sourceTypes, 'fragments') ? '' : 'none';
     });
-    if(canvasDetailTrigger && canvasDetailTrigger.closest('.fragment-node-wrapper')?.style.display === 'none'){
-      closeCanvasDetail(false);
-    }
+    closeCanvasDetails(function(entry){
+      return entry.trigger.closest('.fragment-node-wrapper')?.style.display === 'none';
+    });
   }
 
   function applyKnowledgeTreeSourceFilter(){
@@ -171,7 +171,7 @@
   }
 
   function setTab(activeId){
-    if(activeId !== 'org-tab-combination') closeCanvasDetail(false);
+    if(activeId !== 'org-tab-combination') closeCanvasDetails();
     var tabIds = ['org-tab-cooperation','org-tab-combination'];
     var panelByTab = {
       'org-tab-cooperation': 'org-tabpanel-cooperation',
@@ -482,13 +482,14 @@
     }
   }
 
-  var canvasDetailTrigger = null;
+  var canvasDetails = [];
+  var canvasDetailHost = null;
+  var canvasDetailSequence = 0;
   var canvasDetailPosition = null;
   var canvasDetailSize = null;
   var canvasDetailDesktop;
 
-  function canvasDetailBounds(){
-    var workspace = canvasDetailTrigger && canvasDetailTrigger.closest('.knowledge_fragments_workspace');
+  function canvasDetailBounds(workspace){
     var list = workspace && qs('.knowledge-fragment-list', workspace);
     if(!list) return null;
     var canvas = list.getBoundingClientRect();
@@ -502,9 +503,11 @@
     };
   }
 
-  function placeCanvasDetail(panel){
-    if(panel.hidden || !canvasDetailDesktop.matches) return;
-    var bounds = canvasDetailBounds();
+  function placeCanvasDetail(){
+    if(canvasDetails.length !== 1 || !canvasDetailDesktop.matches) return;
+    var entry = canvasDetails[0];
+    var panel = entry.panel;
+    var bounds = canvasDetailBounds(entry.workspace);
     if(!bounds) return;
     var width = bounds.right - bounds.left;
     var height = bounds.bottom - bounds.top;
@@ -522,16 +525,17 @@
     panel.style.setProperty('--kf-detail-height', height + 'px');
   }
 
-  function bindCanvasDetailPosition(panel, workspace){
+  function createCanvasDetailHost(workspace){
+    canvasDetailHost = document.createElement('div');
+    canvasDetailHost.className = 'kfrag-canvas-details';
+    document.body.appendChild(canvasDetailHost);
     canvasDetailDesktop = window.matchMedia('(min-width: 981px)');
-    var header = qs('header', panel);
-    var drag = null;
     var frame = 0;
     function schedulePlacement(){
-      if(panel.hidden || frame) return;
+      if(canvasDetails.length !== 1 || frame) return;
       frame = requestAnimationFrame(function(){
         frame = 0;
-        placeCanvasDetail(panel);
+        placeCanvasDetail();
       });
     }
     window.addEventListener('resize', schedulePlacement);
@@ -541,9 +545,18 @@
       if(event.target === document || (event.target.contains && event.target.contains(workspace))) schedulePlacement();
     }, {capture: true, passive: true});
     new ResizeObserver(schedulePlacement).observe(workspace);
+  }
+
+  function bindCanvasDetailPosition(panel, workspace){
+    var header = qs('header', panel);
+    var drag = null;
+    function canPosition(){
+      return canvasDetails.length === 1 && canvasDetails[0].panel === panel && canvasDetailDesktop.matches;
+    }
+
     qs('.kfrag-canvas-detail-reset', panel).addEventListener('click', function(){
       canvasDetailPosition = null;
-      placeCanvasDetail(panel);
+      placeCanvasDetail();
     });
 
     var expand = qs('.kfrag-canvas-detail-expand', panel);
@@ -551,13 +564,13 @@
       var expanded = panel.classList.toggle('is-expanded');
       expand.textContent = expanded ? '元のサイズ' : '拡大';
       expand.setAttribute('aria-expanded', String(expanded));
-      placeCanvasDetail(panel);
+      placeCanvasDetail();
     });
 
     var grip = qs('.kfrag-canvas-detail-resize', panel);
     var resizing = null;
     grip.addEventListener('pointerdown', function(event){
-      if(!canvasDetailDesktop.matches || !event.isPrimary || event.button !== 0) return;
+      if(!canPosition() || !event.isPrimary || event.button !== 0) return;
       var rect = panel.getBoundingClientRect();
       resizing = {id: event.pointerId, clientX: event.clientX, clientY: event.clientY,
         right: rect.right, top: rect.top, width: rect.width, height: rect.height};
@@ -565,8 +578,8 @@
       event.preventDefault();
     });
     grip.addEventListener('pointermove', function(event){
-      if(!resizing || resizing.id !== event.pointerId || panel.hidden || !canvasDetailDesktop.matches) return;
-      var bounds = canvasDetailBounds();
+      if(!resizing || resizing.id !== event.pointerId || !canPosition()) return;
+      var bounds = canvasDetailBounds(workspace);
       if(!bounds) return;
       var maxWidth = resizing.right - bounds.left;
       var maxHeight = bounds.bottom - resizing.top;
@@ -575,12 +588,12 @@
       var height = Math.min(maxHeight, Math.max(180, resizing.height + event.clientY - resizing.clientY));
       canvasDetailSize = {width: width, height: height};
       canvasDetailPosition = {x: resizing.right - width - bounds.left, y: resizing.top - bounds.top};
-      placeCanvasDetail(panel);
+      placeCanvasDetail();
     });
     grip.addEventListener('lostpointercapture', function(){ resizing = null; });
 
     header.addEventListener('pointerdown', function(event){
-      if(!canvasDetailDesktop.matches || !event.isPrimary || event.button !== 0 || event.target.closest('button')) return;
+      if(!canPosition() || !event.isPrimary || event.button !== 0 || event.target.closest('button')) return;
       var rect = panel.getBoundingClientRect();
       if(panel.classList.contains('is-expanded')) return;
       drag = {id: event.pointerId, x: event.clientX - rect.left, y: event.clientY - rect.top};
@@ -588,63 +601,82 @@
       event.preventDefault();
     });
     header.addEventListener('pointermove', function(event){
-      if(!drag || drag.id !== event.pointerId || !canvasDetailDesktop.matches || panel.hidden) return;
-      var bounds = canvasDetailBounds();
+      if(!drag || drag.id !== event.pointerId || !canPosition()) return;
+      var bounds = canvasDetailBounds(workspace);
       if(!bounds) return;
       canvasDetailPosition = {x: event.clientX - drag.x - bounds.left, y: event.clientY - drag.y - bounds.top};
-      placeCanvasDetail(panel);
+      placeCanvasDetail();
     });
     header.addEventListener('lostpointercapture', function(){ drag = null; });
   }
 
-  function closeCanvasDetail(restoreFocus){
-    if(!canvasDetailTrigger) return;
-    var panel = document.getElementById('kfrag-canvas-detail');
-    panel.hidden = true;
-    qs('.kfrag-canvas-detail-content', panel).replaceChildren();
-    canvasDetailTrigger.removeAttribute('aria-expanded');
-    canvasDetailTrigger.removeAttribute('aria-controls');
-    if(restoreFocus && canvasDetailTrigger.isConnected) canvasDetailTrigger.focus({preventScroll: true});
-    canvasDetailTrigger = null;
+  function updateCanvasDetails(){
+    if(!canvasDetailHost) return;
+    canvasDetailHost.classList.toggle('is-comparing', canvasDetails.length === 2);
+    placeCanvasDetail();
+  }
+
+  function removeCanvasDetail(entry){
+    canvasDetails.splice(canvasDetails.indexOf(entry), 1);
+    entry.trigger.removeAttribute('aria-expanded');
+    entry.trigger.removeAttribute('aria-controls');
+    entry.panel.remove();
+  }
+
+  function closeCanvasDetails(matches){
+    canvasDetails.slice().forEach(function(entry){
+      if(!matches || matches(entry)) removeCanvasDetail(entry);
+    });
+    updateCanvasDetails();
+  }
+
+  function closeCanvasDetail(entry){
+    removeCanvasDetail(entry);
+    updateCanvasDetails();
+    if(entry.trigger.isConnected) entry.trigger.focus({preventScroll: true});
   }
 
   function showCanvasDetail(card, detail, trigger){
-    if(canvasDetailTrigger === trigger){
-      closeCanvasDetail(true);
+    var opened = canvasDetails.find(function(entry){ return entry.trigger === trigger; });
+    if(opened){
+      closeCanvasDetail(opened);
       return;
     }
-    closeCanvasDetail(false);
-    var panel = document.getElementById('kfrag-canvas-detail');
-    if(!panel){
-      panel = document.createElement('aside');
-      panel.id = 'kfrag-canvas-detail';
-      panel.setAttribute('role', 'dialog');
-      panel.setAttribute('aria-labelledby', 'kfrag-canvas-detail-title');
-      panel.innerHTML = '<header><h2 id="kfrag-canvas-detail-title"></h2><div class="kfrag-canvas-detail-actions"><button class="kfrag-canvas-detail-expand" type="button" aria-expanded="false">拡大</button><button class="kfrag-canvas-detail-reset" type="button" title="初期位置に戻す" aria-label="初期位置に戻す">↺</button><button class="kfrag-canvas-detail-close" type="button" data-i18n>閉じる</button></div></header><div class="kfrag-canvas-detail-content" tabindex="0"></div><div class="kfrag-canvas-detail-resize" aria-hidden="true"></div>';
-      qs('.kfrag-canvas-detail-close', panel).addEventListener('click', function(){ closeCanvasDetail(true); });
-      panel.addEventListener('keydown', function(e){
-        if(e.key === 'Escape'){
-          e.stopPropagation();
-          closeCanvasDetail(true);
-        }
-      });
-      document.body.appendChild(panel);
-      bindCanvasDetailPosition(panel, trigger.closest('.knowledge_fragments_workspace'));
-    }
+    if(canvasDetails.length === 2) removeCanvasDetail(canvasDetails[1]);
+
+    var workspace = trigger.closest('.knowledge_fragments_workspace');
+    if(!canvasDetailHost) createCanvasDetailHost(workspace);
+    var panel = document.createElement('aside');
+    panel.id = 'kfrag-canvas-detail-' + (++canvasDetailSequence);
+    panel.className = 'kfrag-canvas-detail';
+    panel.setAttribute('role', 'dialog');
+    panel.innerHTML = '<header><h2></h2><div class="kfrag-canvas-detail-actions"><button class="kfrag-canvas-detail-expand" type="button" aria-expanded="false">拡大</button><button class="kfrag-canvas-detail-reset" type="button" title="初期位置に戻す" aria-label="初期位置に戻す">↺</button><button class="kfrag-canvas-detail-close" type="button" data-i18n>閉じる</button></div></header><div class="kfrag-canvas-detail-content" tabindex="0"></div><div class="kfrag-canvas-detail-resize" aria-hidden="true"></div>';
+    var title = qs('h2', panel);
+    title.id = panel.id + '-title';
+    panel.setAttribute('aria-labelledby', title.id);
     var heading = qs('.card-body', card) || qs('.card-title', card);
-    qs('h2', panel).textContent = heading && heading.textContent.trim() || 'KF詳細';
+    title.textContent = heading && heading.textContent.trim() || 'KF詳細';
+
     var copy = detail.cloneNode(true);
     copy.removeAttribute('aria-hidden');
     copy.style.display = '';
-    var content = qs('.kfrag-canvas-detail-content', panel);
-    content.replaceChildren(copy);
-    panel.hidden = false;
-    content.scrollTop = 0;
-    canvasDetailTrigger = trigger;
+    qs('.kfrag-canvas-detail-content', panel).appendChild(copy);
+    var entry = {trigger: trigger, panel: panel, workspace: workspace};
+    var close = qs('.kfrag-canvas-detail-close', panel);
+    close.addEventListener('click', function(){ closeCanvasDetail(entry); });
+    panel.addEventListener('keydown', function(e){
+      if(e.key === 'Escape'){
+        e.stopPropagation();
+        closeCanvasDetail(entry);
+      }
+    });
+    bindCanvasDetailPosition(panel, workspace);
+    canvasDetailHost.appendChild(panel);
+    canvasDetails.push(entry);
     trigger.setAttribute('aria-expanded', 'true');
     trigger.setAttribute('aria-controls', panel.id);
-    placeCanvasDetail(panel);
-    qs('.kfrag-canvas-detail-close', panel).focus({preventScroll: true});
+    updateCanvasDetails();
+    close.focus({preventScroll: true});
   }
 
   function setKfragViewMode(workspace, mode, persist){
@@ -653,7 +685,7 @@
     workspace.setAttribute('data-kfrag-view', mode);
     workspace.classList.toggle('is-canvas-mode', mode === 'canvas');
     workspace.classList.toggle('is-list-mode', mode !== 'canvas');
-    if(mode !== 'canvas') closeCanvasDetail(false);
+    if(mode !== 'canvas') closeCanvasDetails();
     updateKfragViewButtons(mode);
     if(persist) saveKfragViewMode(mode);
     if(mode === 'canvas'){
@@ -974,7 +1006,7 @@
   var knowledgeDetailRequestVersion = 0;
   function reloadFragmentsForGroup(workspace, done){
     if(!workspace){ if(done) done(false); return; }
-    closeCanvasDetail(false);
+    closeCanvasDetails();
     var requestVersion = ++fragmentReloadVersion;
     var gid = getSelectedGroupId();
     var url = 'php/get_knowledge_fragments_by_group.php';
@@ -2286,6 +2318,8 @@
   function loadKnowledgeTree(){
     var el = document.getElementById('overlay_knowledge_tree');
     if(!el) return;
+    var countLabel = document.getElementById('kt-knowledge-count');
+    if(countLabel) countLabel.hidden = true;
     var gid = getSelectedGroupId();
     loadKnowledgeTree.requestVersion = (loadKnowledgeTree.requestVersion || 0) + 1;
     var requestVersion = loadKnowledgeTree.requestVersion;
@@ -2313,7 +2347,14 @@
         return;
       }
       try{ syncAreaSelectFromRoots(data.nodes); }catch(_){ }
-      renderKnowledgeTree(el, data.nodes);
+      var count = renderKnowledgeTree(el, data.nodes);
+      if(countLabel){
+        ui.bind(countLabel, function(){
+          if(!ui.isEnglish()) return '登録済み ' + count.toLocaleString('ja') + '件';
+          return count.toLocaleString('en') + ' registered';
+        });
+        countLabel.hidden = false;
+      }
     };
     xhr.send(null);
   }
@@ -2480,6 +2521,7 @@
       });
     });
 
+    var knowledgeCount = 0;
     function buildNode(n){
       var node = document.createElement('div');
       node.className = 'kt-node';
@@ -2535,9 +2577,13 @@
       toggle.textContent = hasChildren ? '-' : '·';
       node.appendChild(toggle);
 
-      // Title / content
+      // Entries can still have structured knowledge when their source KF is unavailable.
+      var hasKfrag = (kfragId !== null && kfragId !== '') || sourceTypes.length > 0;
+      var hasKnowledgeContent = [n.tacto_when, n.tacto_what, n.tacto_why, n.organizational_basis]
+        .some(function(value){ return value != null && String(value).trim() !== ''; });
+      if(hasKfrag || hasKnowledgeContent) knowledgeCount++;
       var titleSpan = document.createElement('span');
-      if((kfragId !== null && kfragId !== '' || sourceTypes.length > 0) && !hasChildren){
+      if(hasKfrag && !hasChildren){
         titleSpan.className = 'kt-content-title';
       } else {
         titleSpan.className = 'kt-node-title';
@@ -2547,7 +2593,7 @@
       else titleSpan.textContent = nodeTitle;
       node.appendChild(titleSpan);
 
-      if((kfragId !== null && kfragId !== '' && typeof kfragId !== 'undefined') || sourceTypes.length > 0){
+      if(hasKfrag){
         var detailBtn = document.createElement('button');
         detailBtn.type = 'button';
         detailBtn.className = 'kt-detail-button';
@@ -3179,6 +3225,7 @@
         }, false);
       }, false);
     }
+    return knowledgeCount;
   }
 
   // deleteKnowledgeNode: intentionally unused in the current UI (kept in PHP API for future use).

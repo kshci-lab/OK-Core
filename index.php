@@ -244,7 +244,10 @@ if (!isset($mysqli) || !($mysqli instanceof mysqli)) {
                     <div class="comb-right">
                         <div class="overlay-knowledge-tree">
                             <div class="overlay-title overlay-title-with-action">
-                                <span data-i18n>組織知ツリー</span>
+                                <div class="kt-tree-heading">
+                                    <span data-i18n>組織知ツリー</span>
+                                    <span id="kt-knowledge-count" class="kt-knowledge-count" role="status" hidden></span>
+                                </div>
                                 <div class="filter-toolbar">
                                     <div class="source-filter" data-filter-scope="knowledge-tree" aria-label="組織知ツリーフィルター" data-i18n-attrs="aria-label">
                                         <span class="filter-heading" data-i18n>産出元</span>

@@ -837,6 +837,22 @@ body.is-fragment-canvas-dragging *{
 	justify-content:space-between;
 	gap:10px;
 }
+#shared_combination_overlay .kt-tree-heading{
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    gap:4px 8px;
+}
+#shared_combination_overlay .kt-knowledge-count{
+    padding:2px 8px;
+    border-radius:999px;
+    background:#e4f2ef;
+    color:#254d46;
+    font-size:12px;
+    font-weight:700;
+    font-variant-numeric:tabular-nums;
+    white-space:nowrap;
+}
 #shared_combination_overlay .kt-add-node-btn{
 	border:1px solid rgba(0,0,0,0.18);
 	background:#fff;
@@ -1424,11 +1440,11 @@ body.is-fragment-canvas-dragging *{
 	#shared_combination_overlay .message-list{ max-height: 30vh; }
 }
 
-/* Canvas detail floats above the workspace and does not take layout space. */
+/* Canvas detail windows */
 #shared_combination_overlay .is-canvas-mode .knowledge_fragment .card-detail {
   display: none !important;
 }
-#kfrag-canvas-detail {
+.kfrag-canvas-detail {
   position: fixed;
   z-index: 10019;
   inset: var(--kf-detail-top, 0) auto auto var(--kf-detail-left, 0);
@@ -1443,8 +1459,7 @@ body.is-fragment-canvas-dragging *{
   border-radius: .75rem;
   box-shadow: 0 .5rem 2rem rgba(24, 34, 49, .2);
 }
-#kfrag-canvas-detail[hidden] { display: none; }
-#kfrag-canvas-detail > header {
+.kfrag-canvas-detail > header {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -1452,12 +1467,12 @@ body.is-fragment-canvas-dragging *{
   padding: 1rem;
   border-bottom: 1px solid #ccd5df;
 }
-#kfrag-canvas-detail h2 {
+.kfrag-canvas-detail h2 {
   margin: 0;
   font-size: 1.1rem;
   overflow-wrap: anywhere;
 }
-#kfrag-canvas-detail button { flex: none; }
+.kfrag-canvas-detail button { flex: none; }
 .kfrag-canvas-detail-content {
   min-height: 0;
   overflow: auto;
@@ -1469,8 +1484,8 @@ body.is-fragment-canvas-dragging *{
 .kfrag-canvas-detail-content .qa-item { margin-bottom: .9rem; }
 .kfrag-canvas-detail-content .qa-q { font-weight: 600; }
 @media (min-width: 981px) {
-  #kfrag-canvas-detail.is-outside-canvas { visibility: hidden; }
-  #kfrag-canvas-detail > header {
+  .kfrag-canvas-detail.is-outside-canvas { visibility: hidden; }
+  .kfrag-canvas-detail > header {
     flex: none;
     gap: .5rem;
     padding: .5rem .75rem;
@@ -1478,7 +1493,7 @@ body.is-fragment-canvas-dragging *{
     touch-action: none;
     user-select: none;
   }
-  #kfrag-canvas-detail h2 {
+  .kfrag-canvas-detail h2 {
     display: -webkit-box;
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
@@ -1489,7 +1504,7 @@ body.is-fragment-canvas-dragging *{
 .kfrag-canvas-detail-actions { display: flex; flex: none; gap: .25rem; }
 .kfrag-canvas-detail-actions button { cursor: pointer; }
 @media (max-width: 980px) {
-  #kfrag-canvas-detail {
+  .kfrag-canvas-detail {
     inset: auto .5rem .5rem;
     width: auto;
     height: auto;
@@ -1498,8 +1513,8 @@ body.is-fragment-canvas-dragging *{
   .kfrag-canvas-detail-reset { display: none; }
 }
 
-#kfrag-canvas-detail h2 { flex: 1 1 auto; min-width: 0; }
-#kfrag-canvas-detail .kfrag-canvas-detail-reset {
+.kfrag-canvas-detail h2 { flex: 1 1 auto; min-width: 0; }
+.kfrag-canvas-detail .kfrag-canvas-detail-reset {
   box-sizing: border-box;
   width: 34px;
   min-width: 34px;
@@ -1520,10 +1535,68 @@ body.is-fragment-canvas-dragging *{
   border-bottom-left-radius: .7rem;
 }
 @media (min-width: 981px) {
-  #kfrag-canvas-detail:not(.is-expanded) .kfrag-canvas-detail-resize { display: block; }
-  #kfrag-canvas-detail.is-expanded > header { cursor: default; }
+  .kfrag-canvas-detail:not(.is-expanded) .kfrag-canvas-detail-resize { display: block; }
+  .kfrag-canvas-detail.is-expanded > header { cursor: default; }
 }
 @media (max-width: 980px) {
-  #kfrag-canvas-detail { max-height: 52dvh; }
-  #kfrag-canvas-detail.is-expanded { height: 85dvh; max-height: 85dvh; }
+  .kfrag-canvas-detail { max-height: 52dvh; }
+  .kfrag-canvas-detail.is-expanded { height: 85dvh; max-height: 85dvh; }
+}
+
+body:has(.kfrag-canvas-details.is-comparing) {
+  --kf-comparison-height: min(44dvh, 24rem);
+  /* Allow the page's bottom controls to scroll above the fixed comparison. */
+  padding-bottom: calc(var(--kf-comparison-height) + .5rem);
+}
+.kfrag-canvas-details.is-comparing {
+  position: fixed;
+  z-index: 10019;
+  right: .5rem;
+  bottom: .5rem;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .5rem;
+  width: min(58vw, 52rem);
+  height: var(--kf-comparison-height);
+  pointer-events: none;
+}
+.kfrag-canvas-details.is-comparing .kfrag-canvas-detail {
+  position: relative;
+  inset: auto;
+  width: auto;
+  height: auto;
+  min-height: 0;
+  max-height: none;
+  visibility: visible;
+  pointer-events: auto;
+}
+.kfrag-canvas-details.is-comparing .kfrag-canvas-detail > header {
+  flex: none;
+  gap: .5rem;
+  padding: .5rem .75rem;
+  cursor: default;
+  touch-action: auto;
+}
+.kfrag-canvas-details.is-comparing h2 {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: .95rem;
+}
+.kfrag-canvas-details.is-comparing .kfrag-canvas-detail-resize,
+.kfrag-canvas-details.is-comparing .kfrag-canvas-detail-expand,
+.kfrag-canvas-details.is-comparing .kfrag-canvas-detail-reset {
+  display: none;
+}
+@media (max-width: 980px) {
+  body:has(.kfrag-canvas-details.is-comparing) {
+    --kf-comparison-height: 54dvh;
+  }
+  .kfrag-canvas-details.is-comparing {
+    left: .5rem;
+    width: auto;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+  }
 }
