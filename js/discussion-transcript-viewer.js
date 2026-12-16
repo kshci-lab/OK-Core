@@ -42,7 +42,16 @@
         else byId('transcript-scroll').scrollTop = 0;
     }
 
+    function setSavedEvidenceMode(savedEvidence) {
+        const dialog = byId('discussion-transcript-dialog');
+        dialog.querySelector('.transcript-toolbar').style.display = savedEvidence ? 'none' : '';
+        dialog.querySelector('.transcript-footer').style.display = savedEvidence ? 'none' : '';
+        ui.bind(byId('transcript-heading'), savedEvidence ? 'KFの根拠発言' : '議論の文字起こし');
+    }
+
     function render(transcript) {
+        const savedEvidence = transcript.scope === 'saved_evidence';
+        setSavedEvidenceMode(savedEvidence);
         const select = byId('transcript-session');
         select.replaceChildren();
         (transcript.sessions || []).forEach((session) => {
@@ -54,7 +63,7 @@
             }));
             select.appendChild(option);
         });
-        select.value = String(transcript.session_id);
+        if (!savedEvidence) select.value = String(transcript.session_id);
         ui.bind(byId('transcript-kf-title'), transcript.title ? 'KF「{title}」' : 'KFの根拠となった議論',
             { title: transcript.title });
         const list = byId('transcript-utterances');
@@ -67,10 +76,18 @@
             const speaker = document.createElement('strong');
             if (utterance.speaker_name && !utterance.speaker_name_is_fallback) speaker.textContent = String(utterance.speaker_name);
             else ui.bind(speaker, '話者不明');
-            const time = document.createElement('time');
-            time.textContent = String(utterance.uttered_at || '');
-            if (utterance.uttered_at) time.dateTime = String(utterance.uttered_at).replace(' ', 'T');
-            meta.append(speaker, time);
+            meta.appendChild(speaker);
+            if (utterance.uttered_at) {
+                const time = document.createElement('time');
+                time.textContent = String(utterance.uttered_at);
+                time.dateTime = String(utterance.uttered_at).replace(' ', 'T');
+                meta.appendChild(time);
+            }
+            if (savedEvidence && utterance.turn_id) {
+                const reference = document.createElement('span');
+                ui.bind(reference, '発言ID {id}', { id: utterance.turn_id });
+                meta.appendChild(reference);
+            }
             if (utterance.is_linked) {
                 const badge = document.createElement('span');
                 badge.className = 'transcript-linked-badge';
@@ -84,6 +101,10 @@
         });
         list.replaceChildren(rows);
         page = transcript.page;
+        if (savedEvidence) {
+            setStatus('このKFに保存された発言の原文を表示しています。', false);
+            return;
+        }
         const start = page.total ? page.offset + 1 : 0;
         ui.bind(byId('transcript-page'), '{start}–{end} / {total} 発言', {
             start, end: page.offset + transcript.utterances.length, total: page.total,
@@ -142,6 +163,7 @@
         fragmentId = id;
         groupId = selectedGroup;
         byId('transcript-session').replaceChildren();
+        setSavedEvidenceMode(false);
         ui.bind(byId('transcript-kf-title'), 'KFの根拠となった議論');
         const dialog = byId('discussion-transcript-dialog');
         if (!dialog.open) dialog.showModal();

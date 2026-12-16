@@ -74,6 +74,58 @@ function discussion_transcript_rows(mysqli $db, string $sql, array $params = [])
     }
 }
 
+/** Use the same visibility rule as the discussion KF list and map. */
+function discussion_transcript_shared_fragment(mysqli $db, string $fragmentId, string $groupId): ?array
+{
+    $table = ok_core_discussion_read_table($db);
+    $visible = ok_core_discussion_group_condition('?');
+    $rows = discussion_transcript_rows($db,
+        "SELECT ec.source_system, ec.source_id, ec.title, ec.selected_contents, ec.raw_payload
+           FROM $table ec
+          WHERE ec.externalized_contents_id = ? AND ec.deleted = 0
+            AND (ec.externalized_type = 'discussion' OR ec.externalized_type IS NULL OR ec.externalized_type = '')
+            AND $visible",
+        [$fragmentId, $groupId, $groupId]);
+    return $rows[0] ?? null;
+}
+
+/** Show only the original excerpts stored on the already-authorized KF. */
+function discussion_transcript_saved_evidence(array $fragment): ?array
+{
+    $utterances = [];
+    if (($fragment['source_system'] ?? '') === 'OKDiag') {
+        $payload = json_decode((string)($fragment['raw_payload'] ?? ''), true);
+        $turns = $payload['okdiag_provenance']['selected_source_turns'] ?? [];
+        if (is_array($turns)) {
+            foreach ($turns as $turn) {
+                if (!is_array($turn) || !is_string($turn['text'] ?? null) || trim($turn['text']) === '') continue;
+                $id = $turn['turn_id'] ?? null;
+                $speaker = $turn['speaker'] ?? null;
+                $time = $turn['timestamp'] ?? null;
+                $utterances[] = [
+                    'turn_id' => is_string($id) || is_int($id) ? (string)$id : '',
+                    'speaker_name' => is_string($speaker) ? $speaker : '',
+                    'uttered_at' => is_string($time) ? $time : '',
+                    'utterance_text' => $turn['text'],
+                    'is_linked' => true,
+                ];
+            }
+        }
+    }
+    $excerpt = (string)($fragment['selected_contents'] ?? '');
+    if (!$utterances && trim($excerpt) !== '') {
+        $utterances[] = ['utterance_text' => $excerpt, 'is_linked' => true];
+    }
+    if (!$utterances) return null;
+    return [
+        'scope' => 'saved_evidence',
+        'title' => (string)($fragment['title'] ?? ''),
+        'sessions' => [],
+        'utterances' => $utterances,
+        'page' => null,
+    ];
+}
+
 /** Use the producer ID saved on import, never the unrelated OK-Core row ID. */
 function discussion_transcript_source_id(array $fragment, array $config): string
 {
@@ -87,6 +139,42 @@ function discussion_transcript_source_id(array $fragment, array $config): string
             'このKFには産出元KFの参照IDがありません。');
     }
     return $matches[1];
+}
+
+/** Resolve a transcript or saved evidence after the caller has checked group access. */
+function discussion_transcript_for_fragment(array $fragment, string $fragmentId, string $groupId,
+    ?string $sessionId = null, ?int $offset = null): array
+{
+    $sourceSystem = trim((string)($fragment['source_system'] ?? ''));
+    if ($sourceSystem === 'OKDiag' || $sourceSystem === '') {
+        if ($sessionId !== null || $offset !== null) {
+            throw new DiscussionTranscriptException('DISCUSSION_SESSION_NOT_LINKED',
+                '指定されたセッションはこのKFに紐づいていません。', 403);
+        }
+        $evidence = discussion_transcript_saved_evidence($fragment);
+        if ($evidence !== null) return $evidence;
+        throw new DiscussionTranscriptException('DISCUSSION_SAVED_EVIDENCE_MISSING',
+            'このKFに保存された根拠発言がありません。');
+    }
+
+    try {
+        $config = discussion_transcript_config();
+        $sourceId = discussion_transcript_source_id($fragment, $config);
+        $sourceDb = discussion_transcript_connect($config);
+        try {
+            return discussion_transcript_read($sourceDb, $sourceId, $sessionId, $offset, 200,
+                ['fragment_id' => $fragmentId, 'group_id' => $groupId]);
+        } finally {
+            $sourceDb->close();
+        }
+    } catch (DiscussionTranscriptException $error) {
+        // Use the excerpt already shared with the KF when the initial lookup cannot find its transcript.
+        if ($sessionId === null && $offset === null && $error->httpStatus === 404) {
+            $evidence = discussion_transcript_saved_evidence($fragment);
+            if ($evidence !== null) return $evidence;
+        }
+        throw $error;
+    }
 }
 
 /** All queries run in a READ ONLY transaction; neither database is modified. */
